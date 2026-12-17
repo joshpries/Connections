@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word Connections</title>
+<style>
+  :root {
+    --ink: #121212;
+    --paper: #ffffff;
+    --tile: #efefe6;
+    --tile-selected: #5a594e;
+    --muted: #66665f;
+    --line: #d7d7d0;
+    --yellow: #f9df6d;
+    --green: #a0c35a;
+    --blue: #b0c4ef;
+    --purple: #ba81c5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font-family: Arial, Helvetica, sans-serif;
+  }
+  .page { width: min(620px, 100%); margin: 0 auto; padding: 22px 18px 36px; }
+  header { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:14px; }
+  .brand { font-family: Georgia, serif; font-size:25px; font-weight:700; letter-spacing:-1px; }
+  .round { font-size:12px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; }
+  h1 { text-align:center; font-family:Georgia,serif; font-size:30px; margin:25px 0 8px; }
+  .instructions { text-align:center; font-size:15px; line-height:1.45; margin:0 auto 22px; max-width:430px; }
+  .status { min-height:24px; text-align:center; font-size:14px; color:var(--muted); margin:0 0 12px; }
+  .solved { display:grid; gap:8px; margin-bottom:10px; }
+  .solved-group { border-radius:7px; padding:13px 10px; text-align:center; color:#171717; }
+  .solved-group strong { display:block; font-size:14px; letter-spacing:.04em; }
+  .solved-group span { display:block; margin-top:5px; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:7px; }
+  .word {
+    min-width:0; min-height:76px; border:0; border-radius:7px; background:var(--tile);
+    color:var(--ink); padding:8px 4px; font-size:clamp(11px, 2.7vw, 14px);
+    font-weight:700; text-transform:uppercase; letter-spacing:.015em;
+    cursor:pointer; overflow-wrap:anywhere; transition:background .12s, color .12s, transform .12s;
+  }
+  .word:hover { filter:brightness(.97); }
+  .word:focus-visible, button:focus-visible { outline:3px solid #3876d2; outline-offset:2px; }
+  .word.selected { background:var(--tile-selected); color:white; transform:translateY(-1px); }
+  .word:disabled { cursor:default; }
+  .mistakes { text-align:center; margin:20px 0 14px; font-size:14px; }
+  .dots { display:inline-flex; gap:6px; vertical-align:middle; margin-left:6px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#d2d2cc; }
+  .dot.used { background:#44443e; }
+  .controls { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; }
+  .controls button, .play-again {
+    border:1px solid #222; border-radius:24px; background:white; color:#171717;
+    padding:11px 18px; font-size:14px; font-weight:700; cursor:pointer;
+  }
+  .controls button.primary { background:#171717; color:white; }
+  .controls button:disabled { opacity:.35; cursor:default; }
+  .message { min-height:24px; text-align:center; font-size:14px; margin-top:15px; font-weight:700; }
+  .footer { text-align:center; color:var(--muted); font-size:12px; margin-top:32px; }
+  @media (max-width:420px) {
+    .page { padding:16px 12px 28px; }
+    .word { min-height:68px; padding:6px 2px; }
+    h1 { font-size:27px; }
+    .controls { gap:6px; }
+    .controls button { padding:10px 14px; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header>
+    <div class="brand">Word Connections</div>
+    <div class="round">Daily word puzzle</div>
+  </header>
+
+  <h1>Connections</h1>
+  <p class="instructions">Find groups of four words that share something in common. Select four words and press Submit.</p>
+
+  <div id="solved" class="solved" aria-live="polite"></div>
+  <p id="status" class="status">Create four groups of four.</p>
+  <section id="grid" class="grid" aria-label="Word tiles"></section>
+
+  <div class="mistakes">
+    Mistakes remaining:
+    <span id="dots" class="dots" aria-label="Four mistakes remaining"></span>
+  </div>
+
+  <div class="controls">
+    <button id="shuffle">Shuffle</button>
+    <button id="deselect">Deselect all</button>
+    <button id="submit" class="primary" disabled>Submit</button>
+  </div>
+  <div id="message" class="message" role="status" aria-live="polite"></div>
+  <div class="footer">A custom word-grouping game. Replace the sample puzzle data in the script to make your own.</div>
+</main>
+
+<script>
+/*
+  CUSTOMIZE YOUR PUZZLE HERE.
+  Add exactly four groups, each with a category, a difficulty colour, and four words.
+  The words must be unique (case-insensitive).
+*/
+const GROUPS = [
+  { category: "GROUP ONE", color: "yellow", words: ["WORD ONE", "WORD TWO", "WORD THREE", "WORD FOUR"] },
+  { category: "GROUP TWO", color: "green",  words: ["WORD FIVE", "WORD SIX", "WORD SEVEN", "WORD EIGHT"] },
+  { category: "GROUP THREE", color: "blue", words: ["WORD NINE", "WORD TEN", "WORD ELEVEN", "WORD TWELVE"] },
+  { category: "GROUP FOUR", color: "purple", words: ["WORD THIRTEEN", "WORD FOURTEEN", "WORD FIFTEEN", "WORD SIXTEEN"] }
+];
+
+const COLORS = {
+  yellow: "var(--yellow)", green: "var(--green)",
+  blue: "var(--blue)", purple: "var(--purple)"
+};
+const MAX_MISTAKES = 4;
+let tiles = [];
+let selected = [];
+let solvedGroups = [];
+let mistakes = 0;
+let gameOver = false;
+
+const gridEl = document.getElementById("grid");
+const solvedEl = document.getElementById("solved");
+const statusEl = document.getElementById("status");
+const messageEl = document.getElementById("message");
+const submitBtn = document.getElementById("submit");
+
+function validatePuzzle() {
+  if (GROUPS.length !== 4 || GROUPS.some(g => !Array.isArray(g.words) || g.words.length !== 4)) {
+    throw new Error("The puzzle must contain exactly four groups of four words.");
+  }
+  const all = GROUPS.flatMap(g => g.words.map(w => String(w).trim().toUpperCase()));
+  if (all.some(w => !w) || new Set(all).size !== 16) {
+    throw new Error("Enter 16 non-empty, unique words.");
+  }
+}
+
+function shuffle(array) {
+  const copy = [...array];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function startGame() {
+  validatePuzzle();
+  tiles = shuffle(GROUPS.flatMap((group, groupIndex) =>
+    group.words.map(word => ({ word: String(word).trim(), groupIndex }))
+  ));
+  selected = [];
+  solvedGroups = [];
+  mistakes = 0;
+  gameOver = false;
+  messageEl.textContent = "";
+  render();
+}
+
+function render() {
+  gridEl.innerHTML = "";
+  const remaining = tiles.filter(tile => !solvedGroups.includes(tile.groupIndex));
+  remaining.forEach(tile => {
+    const button = document.createElement("button");
+    button.className = "word" + (selected.includes(tile.word) ? " selected" : "");
+    button.textContent = tile.word;
+    button.type = "button";
+    button.setAttribute("aria-pressed", selected.includes(tile.word) ? "true" : "false");
+    button.disabled = gameOver;
+    button.addEventListener("click", () => toggle(tile.word));
+    gridEl.appendChild(button);
+  });
+
+  solvedEl.innerHTML = "";
+  solvedGroups.forEach(index => {
+    const group = GROUPS[index];
+    const card = document.createElement("div");
+    card.className = "solved-group";
+    card.style.background = COLORS[group.color] || "#ddd";
+    const title = document.createElement("strong");
+    title.textContent = group.category;
+    const words = document.createElement("span");
+    words.textContent = group.words.join(" · ");
+    card.append(title, words);
+    solvedEl.appendChild(card);
+  });
+
+  const dots = document.getElementById("dots");
+  dots.innerHTML = "";
+  for (let i = 0; i < MAX_MISTAKES; i++) {
+    const dot = document.createElement("span");
+    dot.className = "dot" + (i < mistakes ? " used" : "");
+    dots.appendChild(dot);
+  }
+  dots.setAttribute("aria-label", `${MAX_MISTAKES - mistakes} mistakes remaining`);
+  statusEl.textContent = gameOver ? "Puzzle complete." : `${remaining.length} words remaining`;
+  submitBtn.disabled = selected.length !== 4 || gameOver;
+  document.getElementById("deselect").disabled = selected.length === 0 || gameOver;
+  document.getElementById("shuffle").disabled = gameOver;
+}
+
+function toggle(word) {
+  if (gameOver) return;
+  if (selected.includes(word)) selected = selected.filter(w => w !== word);
+  else if (selected.length < 4) selected.push(word);
+  messageEl.textContent = "";
+  render();
+}
+
+function submitGuess() {
+  if (selected.length !== 4 || gameOver) return;
+  const groupIndexes = selected.map(word =>
+    tiles.find(tile => tile.word === word)?.groupIndex
+  );
+  const sameGroup = groupIndexes.every(index => index === groupIndexes[0]);
+
+  if (sameGroup && !solvedGroups.includes(groupIndexes[0])) {
+    const index = groupIndexes[0];
+    solvedGroups.push(index);
+    messageEl.textContent = "That's a group!";
+    selected = [];
+    if (solvedGroups.length === 4) {
+      gameOver = true;
+      messageEl.textContent = "Excellent — you found all four groups!";
+      statusEl.textContent = "You solved the puzzle.";
+    }
+  } else {
+    mistakes++;
+    const oneAway = groupIndexes.some((index, i) =>
+      groupIndexes.filter(other => other === index).length === 3
+    );
+    messageEl.textContent = oneAway ? "One away..." : "Not a match. Try again.";
+    selected = [];
+    if (mistakes >= MAX_MISTAKES) {
+      gameOver = true;
+      messageEl.textContent = "No mistakes remaining. The answers are shown below.";
+      GROUPS.forEach((_, index) => {
+        if (!solvedGroups.includes(index)) solvedGroups.push(index);
+      });
+    }
+  }
+  render();
+}
+
+document.getElementById("shuffle").addEventListener("click", () => {
+  const unsolved = tiles.filter(tile => !solvedGroups.includes(tile.groupIndex));
+  const solved = tiles.filter(tile => solvedGroups.includes(tile.groupIndex));
+  tiles = [...solved, ...shuffle(unsolved)];
+  selected = [];
+  messageEl.textContent = "";
+  render();
+});
+document.getElementById("deselect").addEventListener("click", () => {
+  selected = [];
+  messageEl.textContent = "";
+  render();
+});
+submitBtn.addEventListener("click", submitGuess);
+
+try {
+  startGame();
+} catch (error) {
+  statusEl.textContent = error.message;
+  console.error(error);
+}
+</script>
+</body>
+</html>
